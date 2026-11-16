@@ -4,7 +4,7 @@
 //   deno run --allow-read tests/clarify.test.js
 //   /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc -m tests/clarify.test.js
 import {
-  addBusinessDays, assembleDraft, buildIssues, checkDraft, checklistWording, formatDeadline, mergeReplyFields, todayInVenue,
+  addBusinessDays, assembleDraft, buildIssues, checkDraft, checklistWording, checkWording, formatDeadline, isRange, mergeReplyFields, todayInVenue,
 } from "../supabase/functions/agent/clarify.js";
 import { checkEventDetails } from "../supabase/functions/agent/d1.js";
 
@@ -41,7 +41,7 @@ const sample3 = checkEventDetails({
   const issues = buildIssues(sample3, null);
   check("sample 3: five issues", issues.length === 5, JSON.stringify(issues.map((i) => i.field)));
   const guests = issues.find((i) => i.field === "guest_count");
-  check("sample 3: guest count conflicting with the client's words", guests.status === "conflicting" && guests.known === "30-50");
+  check("sample 3: guest count is a range, with the client's words", guests.status === "range" && guests.known === "30-50");
 }
 // ---------- Issues from T3 (no room fits; unknown equipment) ----------
 {
@@ -116,6 +116,56 @@ const wording = {
   check("still-missing detail stays missing", merged.preferred_layout.status === "missing");
   const d1 = checkEventDetails(merged, "");
   check("after the reply only the layout is missing", d1.d1_result === "missing" && d1.missing_fields.join() === "preferred_layout", d1.missing_fields.join());
+}
+
+// Website run 2026-11-15: N3 and E2's AI wording broke the Skill. These pin the fixes.
+{
+  check("30–50 is a range", isRange("30–50") && isRange("about 30 to 50 people") && isRange("30-50"));
+  check("one number or two statements is not a range", !isRange("40") && !isRange("40 in one place, 60 in another"));
+  const d = { d1_result: "missing", missing_fields: ["guest_count"], fields: { guest_count: { value: "30–50", status: "conflicting", evidence: "around 30–50 people" } } };
+  check("a guest-count range gets status range", buildIssues(d, null)[0].status === "range");
+  const d2 = { d1_result: "missing", missing_fields: ["guest_count"], fields: { guest_count: { value: "80 or 120", status: "conflicting", evidence: "80 guests … later 120" } } };
+  check("two disagreeing numbers stay conflicting", buildIssues(d2, null)[0].status === "conflicting");
+
+  const n3Text = "I'm looking for a place to host my sister's 40th birthday sometime in late April. Probably around 30–50 people.";
+  const n3Issues = [
+    { field: "event_date", label: "Event date", status: "missing", known: "late April", evidence: "sometime in late April" },
+    { field: "guest_count", label: "Guest count", status: "range", known: "30–50", evidence: "around 30–50 people" },
+  ];
+  const bad = { intro: "Thank you! We'll send your proposal along with pricing once we have a few more details:", questions: [
+    { label: "Event date", text: "Which date in late April, for example April 25, 2027?" },
+    { label: "Guest count", text: "Our notes show two different numbers. How many guests?" },
+  ], closing_note: "" };
+  const r = checkWording(bad, { issues: n3Issues, inquiryText: n3Text });
+  check("N3: example date refused", r.problems.some((p) => /April 25/.test(p)), r.problems.join(" | "));
+  check("N3: pricing in the intro refused", r.problems.some((p) => /pricing/.test(p)));
+  check("N3: 'two different numbers' for a range refused", r.problems.some((p) => /two different numbers/.test(p)));
+  const good = { intro: "Thank you for your inquiry. To prepare your proposal, we need a few more details:", questions: [
+    { label: "Event date", text: "You mentioned late April. Which exact date, including the year, would you like?" },
+    { label: "Guest count", text: "You mentioned 30 to 50 people. Which single number should we plan for?" },
+  ], closing_note: "" };
+  check("N3: good wording passes", checkWording(good, { issues: n3Issues, inquiryText: n3Text }).ok);
+  check("a date the client gave may be quoted", checkWording({ intro: "x", questions: [{ label: "Event date", text: "You wrote April 24 and April 25; which one?" }], closing_note: "" },
+    { issues: [{ field: "event_date", status: "conflicting", known: "April 24", evidence: "April 24 … April 25" }], inquiryText: "Either April 24 or April 25." }).ok);
+  check("the closing note may answer a price question", checkWording({ ...good, closing_note: "Pricing will be in your proposal once these details are confirmed." }, { issues: n3Issues, inquiryText: n3Text }).ok);
+  check("'costume' is not a price word", checkWording({ ...good, intro: "Thank you for your costume party inquiry. We need a few details:" }, { issues: n3Issues, inquiryText: n3Text }).ok);
+
+  const e2Text = "Holiday dinner for 300 guests, seated at round tables.";
+  const e2Issues = [{ field: "guest_count_and_layout", label: "Guest count and layout", status: "unclear", known: "300 guests, banquet layout", evidence: "Largest banquet capacity is 240." }];
+  const e2Bad = { intro: "Thank you for your inquiry. To prepare your proposal, we need one more detail:", questions: [
+    { label: "Guest count and layout", text: "Our largest room fits 240 guests in a banquet layout. Would a smaller guest count, or a different layout (such as theater or classroom style) work?" },
+  ], closing_note: "" };
+  const reason = "Ask whether they could split the party into two seatings.";
+  const e = checkWording(e2Bad, { issues: e2Issues, inquiryText: e2Text, rejectionReason: reason });
+  check("E2: suggested layouts refused", e.problems.some((p) => /theater, classroom/.test(p)), e.problems.join(" | "));
+  check("E2: redraft that ignores the reason is flagged", e.soft.length === 1);
+  const e2Good = { intro: "Thank you for your inquiry. To prepare your proposal, we need one more detail:", questions: [
+    { label: "Guest count and layout", text: "Our largest room seats 240 guests at round tables. Would a smaller guest count or a different layout work for you?" },
+    { label: "Two seatings", text: "Could your party be split into two seatings, each under 240 guests?" },
+  ], closing_note: "" };
+  const g = checkWording(e2Good, { issues: e2Issues, inquiryText: e2Text, rejectionReason: reason });
+  check("E2: redraft that does what the reason asks passes", g.ok, [...g.problems, ...g.soft].join(" | "));
+  check("banquet is fine when the finding names it", !g.problems.length);
 }
 
 log(`${passed} passed, ${failed} failed`);

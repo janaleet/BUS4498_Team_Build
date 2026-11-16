@@ -117,8 +117,8 @@ export function venueDate(timestamp) {
 /** A Google error in plain words, and whether the token needs renewing. */
 export function googleProblem(status, body) {
   const text = typeof body === "string" ? body : JSON.stringify(body || {});
-  if (/invalid_grant/.test(text)) return { expired: true, message: "The Google sign-in has expired (Testing tokens last 7 days). Renew GOOGLE_REFRESH_TOKEN in Supabase — see HANDOFF.md." };
-  if (status === 401) return { expired: true, message: "Google refused the sign-in. Renew GOOGLE_REFRESH_TOKEN in Supabase — see HANDOFF.md." };
+  if (/invalid_grant/.test(text)) return { expired: true, message: "The Google sign-in has expired (Testing tokens last 7 days). Renew GOOGLE_REFRESH_TOKEN in Supabase — see our_team_agent/docs/developer-notes.md." };
+  if (status === 401) return { expired: true, message: "Google refused the sign-in. Renew GOOGLE_REFRESH_TOKEN in Supabase — see our_team_agent/docs/developer-notes.md." };
   if (status === 403) return { expired: false, message: "Google refused access: check that the API is turned on and the permission was granted." };
   if (status === 404) return { expired: false, message: "Google couldn't find the calendar or sheet: check its ID." };
   if (status === 429 || status >= 500) return { expired: false, message: `Google is busy (${status}); try again shortly.` };

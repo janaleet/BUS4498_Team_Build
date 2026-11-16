@@ -53,14 +53,18 @@ How your answer is used: the agent's code puts your wording into the layout abov
 - closing_note: "" unless <client_also_asked> says the client asked about price or availability.
 - Mention a room or its capacity only for a no-room-fits issue, never for any other question. Example clock times such as 6:00 PM are fine; never example dates.
 - No greeting, sign-off, inquiry ID or reply-by date: code adds those.
-- <employee_rejection_reason> and <lessons_learned>, when present, are the rejection reason and the lessons the Skill's actions mention.`;
+- An issue with status "range" is one range the client gave (such as 30 to 50): quote it and ask which single number to plan for. Never call it two different numbers; that wording is only for status "conflicting".
+- Never mention price, pricing, cost, fees or rates in the intro or the questions.
+- For a no-room-fits issue, ask whether a smaller guest count or a different layout would work without naming a layout, unless the issue's evidence names one that fits.
+- <employee_rejection_reason> and <lessons_learned>, when present, are the rejection reason and the lessons the Skill's actions mention. When there is a rejection reason, the new draft must do what it asks, in the client's terms, unless that crosses a Skill boundary: change the wording it points to, or add one question for it (one extra question beyond the issues is allowed only for this).
+- <problems_to_fix>, when present, lists what the agent's check found wrong with your previous wording: write it again without those problems.`;
 
 export type DraftWording = { intro: string; questions: { label: string; text: string }[]; closing_note: string };
 export type DraftResult = { ok: true; wording: DraftWording; attempts: number } | { ok: false; reason: string; attempts: number };
 
 export async function draftClarification(
   apiKey: string,
-  input: { event_summary: string; client_asked: string; issues: unknown[]; inquiry_text: string; rejection_reason?: string; lessons?: string },
+  input: { event_summary: string; client_asked: string; issues: unknown[]; inquiry_text: string; rejection_reason?: string; lessons?: string; fix_problems?: string[] },
   beforeCall: BeforeCall,
   afterCall: AfterCall,
   model: string = DRAFT_MODEL,
@@ -74,6 +78,7 @@ export async function draftClarification(
     `<issues>${JSON.stringify(input.issues)}</issues>`,
     input.rejection_reason ? `<employee_rejection_reason>${input.rejection_reason}</employee_rejection_reason>` : "",
     input.lessons || "",
+    input.fix_problems?.length ? `<problems_to_fix>\n- ${input.fix_problems.join("\n- ")}\n</problems_to_fix>` : "",
   ].filter(Boolean).join("\n");
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {

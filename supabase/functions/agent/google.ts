@@ -18,7 +18,7 @@ async function timedFetch(url: string, init: RequestInit): Promise<Response> {
 
 /** A short-lived access token from the refresh token (cached until a minute before it ends). */
 async function accessToken(): Promise<GoogleResult<string>> {
-  if (!googleConfigured()) return { ok: false, expired: false, status: 0, message: "Google isn't connected yet: add the three GOOGLE_ secrets in Supabase — see HANDOFF.md." };
+  if (!googleConfigured()) return { ok: false, expired: false, status: 0, message: "Google isn't connected yet: add the three GOOGLE_ secrets in Supabase — see our_team_agent/docs/developer-notes.md." };
   if (cached && Date.now() < cached.until) return { ok: true, data: cached.token };
   try {
     const res = await timedFetch("https://oauth2.googleapis.com/token", {
@@ -100,7 +100,7 @@ export async function appendRow(spreadsheetId: string, row: string[]): Promise<G
 
 /** Whether the sign-in works right now (Settings page). Calls only the token endpoint. */
 export async function googleStatus(): Promise<{ configured: boolean; ok: boolean; message: string }> {
-  if (!googleConfigured()) return { configured: false, ok: false, message: "Not connected: add the three GOOGLE_ secrets in Supabase — see HANDOFF.md." };
+  if (!googleConfigured()) return { configured: false, ok: false, message: "Not connected: add the three GOOGLE_ secrets in Supabase — see our_team_agent/docs/developer-notes.md." };
   cached = null;
   const token = await accessToken();
   return token.ok

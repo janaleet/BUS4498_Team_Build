@@ -54,6 +54,11 @@ export function formatDeadline(iso) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(d);
 }
 
+/** "30–50", "30-50", "about 30 to 50": one range, not two statements that disagree (Skill: ask which single number). */
+export function isRange(value) {
+  return /^\D{0,12}\d[\d,]*\s*(?:-|–|—|to)\s*\d[\d,]*\D{0,20}$/i.test(String(value || "").trim());
+}
+
 /**
  * The issues that need a question, from D1 (missing or conflicting fields) and from T3
  * (no room fits, equipment not in the venue's list). Each issue keeps its source so the
@@ -67,7 +72,7 @@ export function buildIssues(decision, assessment) {
       issues.push({
         field: name,
         label: FIELD_LABELS[name] || name,
-        status: f.status === "conflicting" ? "conflicting" : "missing",
+        status: f.status === "conflicting" ? (isRange(f.value) ? "range" : "conflicting") : "missing",
         known: f.value || "",
         evidence: f.evidence || "",
         usable_answer: USABLE[name] || "",
@@ -197,4 +202,56 @@ export function mergeReplyFields(previous, reply) {
     }
   }
   return merged;
+}
+
+const MONTH_DAY = /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/gi;
+const PRICE = /\b(?:price|prices|pricing|priced|cost|costs|fee|fees|quote|quoted|rate|rates)\b|\$\s?\d/i;
+const LAYOUTS = ["theater", "theatre", "classroom", "banquet", "reception", "boardroom", "cocktail", "standing"];
+const STOP = new Set(["about", "would", "could", "should", "their", "there", "these", "those", "which", "where", "whether", "please", "client", "draft", "question", "asking", "instead", "rather", "think", "maybe", "might", "being"]);
+
+/**
+ * Check the AI's wording against the Skill's boundaries before it reaches an employee
+ * (the clarification step's Never rules, in code):
+ *  - no example dates: a month-and-day or 4/25-style date the inquiry itself doesn't contain;
+ *  - no price talk in the opening or the questions (the one closing sentence may answer a
+ *    client who asked about price);
+ *  - no specific layout the client didn't mention, unless a layout question or the
+ *    no-room-fits finding names it;
+ *  - "two different numbers" only when an issue really is two statements that disagree.
+ * A redraft must also take up the employee's rejection reason: at least half of the reason's
+ * content words must appear in the new wording. That one is a soft check (`soft`), since a
+ * reason can be met in other words; the others are hard (`problems`).
+ */
+export function checkWording(wording, { issues = [], inquiryText = "", rejectionReason = "" } = {}) {
+  const problems = [];
+  const soft = [];
+  const parts = [String(wording.intro || ""), ...(wording.questions || []).map((q) => `${q.label || ""} ${q.text || ""}`)];
+  const main = parts.join("\n");
+  const all = `${main}\n${String(wording.closing_note || "")}`;
+  const source = String(inquiryText).toLowerCase();
+  const evidence = issues.map((i) => `${i.known || ""} ${i.evidence || ""} ${i.client_said || ""}`).join(" ").toLowerCase();
+
+  const dates = [...all.matchAll(MONTH_DAY)].map((m) => m[0]).filter((d) => !source.includes(d.toLowerCase()) && !evidence.includes(d.toLowerCase()));
+  if (dates.length) problems.push(`Gives a date the client didn't (${[...new Set(dates)].join(", ")}); never give example dates.`);
+
+  const price = main.match(PRICE);
+  if (price) problems.push(`Mentions price ("${price[0]}") outside the closing note; never quote or promise a price.`);
+
+  if (!issues.some((i) => i.field === "preferred_layout")) {
+    const named = LAYOUTS.filter((l) => new RegExp(`\\b${l}\\b`, "i").test(all) && !source.includes(l) && !evidence.includes(l));
+    if (named.length) problems.push(`Suggests a layout the client didn't mention (${named.join(", ")}); ask about a different layout without naming one.`);
+  }
+
+  if (/two (?:different|separate) (?:numbers|counts|values|answers)/i.test(all) && !issues.some((i) => i.status === "conflicting")) {
+    problems.push(`Says "two different numbers", but no detail has two statements that disagree; for a range, ask which single number to plan for.`);
+  }
+
+  if (rejectionReason) {
+    const words = String(rejectionReason).toLowerCase().match(/[a-z]{5,}/g) || [];
+    const stems = [...new Set(words.filter((w) => !STOP.has(w)).map((w) => w.slice(0, 5)))];
+    const lower = all.toLowerCase();
+    const hits = stems.filter((st) => lower.includes(st)).length;
+    if (stems.length && hits < Math.ceil(stems.length / 2)) soft.push(`The new draft may not do what the rejection reason asks ("${rejectionReason}").`);
+  }
+  return { ok: problems.length === 0 && soft.length === 0, problems, soft };
 }

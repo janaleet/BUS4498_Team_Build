@@ -38,7 +38,7 @@ import { assessSetup, setupReasons } from "./setup.js";
 import { findInstructionLikeText } from "./flags.js";
 import { DRAFT_MODEL, draftClarification, SKILL_USED } from "./draft.ts";
 import {
-  addBusinessDays, assembleDraft, buildIssues, checkDraft, checklistWording, DEADLINE_BUSINESS_DAYS, eventSummary,
+  addBusinessDays, assembleDraft, buildIssues, checkDraft, checklistWording, checkWording, DEADLINE_BUSINESS_DAYS, eventSummary,
   mergeReplyFields, REMINDER_BUSINESS_DAY, todayInVenue,
 } from "./clarify.js";
 import JSZip from "npm:jszip@3.10.1";
@@ -565,6 +565,8 @@ async function runClarification(opts: {
   const problems: string[] = [];
   let draftedBy = "checklist";
   let draft = assembleDraft(id, deadline, checklistWording(opts.issues));
+  // One question per issue; a redraft may add one more to do what the rejection reason asks.
+  const questionLimit = opts.issues.length + (opts.rejectionReason ? 1 : 0);
   const eventType = opts.fields.event_type?.status === "found" ? normalizeEventType(opts.fields.event_type.value) : "";
   const lessons = await loadLessons("clarification request", eventType);
 
@@ -575,33 +577,48 @@ async function runClarification(opts: {
     problems.push("The AI key is not set up, so this draft was written from the checklist.");
   } else {
     const { beforeCall, afterCall } = aiHooks("T2 draft_clarification_request", opts.inquiryId, opts.dryRun, opts.model, opts.usage);
-    let result: Awaited<ReturnType<typeof draftClarification>>;
-    try {
-      result = await draftClarification(apiKey, {
-        event_summary: eventSummary(opts.fields),
-        client_asked: /\b(price|pricing|cost|how much|rate|available|availability)\b/i.test(opts.sourceText) ? "the client asked about price or availability" : "",
-        issues: opts.issues.map((i) => ({ label: i.label, status: i.status, client_said: i.known, evidence: i.evidence, usable_answer: i.usable_answer })),
-        inquiry_text: opts.sourceText,
-        rejection_reason: opts.rejectionReason,
-        lessons: lessonsBlock(lessons),
-      }, beforeCall, afterCall, opts.model);
-    } catch (e) {
-      result = { ok: false, reason: e instanceof Error ? e.message : String(e), attempts: 0 };
-    }
-    if (result.ok) {
+    const aiIssues = opts.issues.map((i) => ({ field: i.field, label: i.label, status: i.status, client_said: i.known, evidence: i.evidence, usable_answer: i.usable_answer }));
+    // The Skill's boundaries are checked in code (checkWording). A draft that breaks one gets
+    // one more AI try with the problems listed; if that fails too, the checklist is used.
+    let fixProblems: string[] = [];
+    for (let round = 1; round <= 2; round++) {
+      let result: Awaited<ReturnType<typeof draftClarification>>;
+      try {
+        result = await draftClarification(apiKey, {
+          event_summary: eventSummary(opts.fields),
+          client_asked: /\b(price|pricing|cost|how much|rate|available|availability)\b/i.test(opts.sourceText) ? "the client asked about price or availability" : "",
+          issues: aiIssues,
+          inquiry_text: opts.sourceText,
+          rejection_reason: opts.rejectionReason,
+          lessons: lessonsBlock(lessons),
+          fix_problems: fixProblems,
+        }, beforeCall, afterCall, opts.model);
+      } catch (e) {
+        result = { ok: false, reason: e instanceof Error ? e.message : String(e), attempts: 0 };
+      }
+      if (!result.ok) {
+        problems.push(`The AI could not draft (${result.reason}), so this draft was written from the checklist.`);
+        break;
+      }
       const aiDraft = assembleDraft(id, deadline, result.wording);
-      const check = checkDraft(aiDraft, id, deadline, opts.issues.length);
-      if (check.ok) {
+      const check = checkDraft(aiDraft, id, deadline, questionLimit);
+      const wordingCheck = checkWording(result.wording, { issues: aiIssues, inquiryText: opts.sourceText, rejectionReason: opts.rejectionReason ?? "" });
+      const hard = [...check.problems, ...wordingCheck.problems];
+      if (hard.length === 0 && (wordingCheck.soft.length === 0 || round === 2)) {
         draft = aiDraft;
         draftedBy = "ai";
-      } else {
-        problems.push(`The AI draft failed the check (${check.problems.join(" ")}), so this draft was written from the checklist.`);
+        // A reason can be met in other words, so a second miss is flagged for the employee, not refused.
+        problems.push(...wordingCheck.soft.map((p) => `Check before approving: ${p}`));
+        break;
       }
-    } else {
-      problems.push(`The AI could not draft (${result.reason}), so this draft was written from the checklist.`);
+      if (round === 2) {
+        problems.push(`The AI draft failed the check twice (${hard.join(" ")}), so this draft was written from the checklist.`);
+        break;
+      }
+      fixProblems = [...hard, ...wordingCheck.soft];
     }
   }
-  const check = checkDraft(draft, id, deadline, opts.issues.length);
+  const check = checkDraft(draft, id, deadline, questionLimit);
 
   let requestId: number | null = null;
   if (!opts.dryRun && opts.inquiryId && opts.submissionId) {

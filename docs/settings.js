@@ -115,7 +115,7 @@
     const again = el("button", { type: "button", class: "secondary", text: "Check again", onclick: refreshGoogle });
     return el("section", { class: "card" },
       el("h2", { style: "margin-top:0", text: "Google connection (Gmail, Calendar, Sheets)" }),
-      el("p", { class: "hint", text: "The sign-in is three secrets in Supabase → Edge Functions → Secrets (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN). In Google's Testing mode the token expires after 7 days; HANDOFF.md says how to renew it." }),
+      el("p", { class: "hint", text: "The sign-in is three secrets in Supabase → Edge Functions → Secrets (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN). In Google's Testing mode the token expires after 7 days; our_team_agent/docs/developer-notes.md (Connect Google) says how to renew it." }),
       googleSlot, el("div", { class: "actions" }, again));
   }
   async function refreshGoogle() {
