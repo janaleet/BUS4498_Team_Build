@@ -5,7 +5,7 @@ JEvents Proposals helps an event-venue team turn a client's inquiry into a room-
 ## How to test
 
 - App link: https://janaleet.github.io/BUS4498_Team_Build/
-- Test login: email `jeventstester@gmail.com`, password `[PASSWORD — typed here by the team]`. This is a staff account with the same access as an employee.
+- Test login: email `jeventstester@gmail.com`, password `TestingJEvents`. This is a staff account with the same access as an employee.
 - To run a case:
   1. Sign in, then click **New inquiry** in the top menu.
   2. Paste the case's input into the box and click **Check for personal details**.
