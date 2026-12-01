@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · JEvents Proposals</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <div class="card">
+      <h1>Privacy policy</h1>
+      <p>JEvents Proposals is a student project for BUS 4498 at Cal Poly. It helps venue staff turn event inquiries into room-and-setup proposals. Only staff accounts added by the project owner can sign in.</p>
+
+      <h2>What the app stores</h2>
+      <ul>
+        <li>Event inquiries that staff paste in. Names, email addresses, phone numbers and street addresses are replaced with placeholders such as [NAME] before anything is saved or sent to the AI.</li>
+        <li>The event details, setup, drafts, proposals, reviews and lessons the app produces, plus a record of who approved, rejected or released each one.</li>
+        <li>Staff sign-in details, which Supabase Auth manages.</li>
+      </ul>
+
+      <h2>How the app uses Google</h2>
+      <p>The app connects to one Google account owned by the team and uses only these permissions:</p>
+      <ul>
+        <li><strong>Gmail (send only):</strong> emails an approved message or released proposal to the approving staff member's own inbox. It never reads email and never emails a client.</li>
+        <li><strong>Google Calendar (free/busy only):</strong> checks whether the venue calendar is busy at the event's date and time. It cannot see event names or details.</li>
+        <li><strong>Google Drive (files the app creates):</strong> adds one row per released proposal to a "JEvents materials log" sheet the app created. It cannot open any other file.</li>
+      </ul>
+      <p>The app's use of information received from Google APIs follows the Google API Services User Data Policy, including the Limited Use requirements.</p>
+
+      <h2>Sharing</h2>
+      <p>Nothing is sold or shared with anyone else. Inquiry text with personal details already removed is sent to Anthropic's Claude API to read the inquiry and draft text. Data is stored in Supabase.</p>
+
+      <h2>Contact</h2>
+      <p>Questions: contact the project team through the course's GitHub repository, <a href="https://github.com/janaleet/BUS4498_Team_Build">janaleet/BUS4498_Team_Build</a>.</p>
+      <p><a href="index.html">Back to sign-in</a></p>
+    </div>
+  </main>
+</body>
+</html>
